@@ -1,0 +1,22 @@
+# Prettier owns the TypeScript sources in this repository and nothing else.
+# Prose, CI and configuration are hand-written and hand-wrapped: a formatter
+# rewrites the CHANGELOG's emphasis markers and re-flows YAML that is laid out
+# for reading, which is churn in files where the diff is the point.
+*.md
+*.yml
+*.yaml
+*.json
+*.mjs
+
+dist
+coverage
+node_modules
+openfeature/dist
+openfeature/coverage
+openfeature/node_modules
+
+# Generated from the sdk/internal repository and digest-checked by verify:core
+# and verify:bridge - reformatting a copy breaks the check. Formatted where they
+# are written, not here.
+src/core
+openfeature/src/bridge
