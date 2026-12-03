@@ -9,6 +9,7 @@ import {
 import { NexusClosedError, hasBrowserGlobals } from './core';
 import { startFreshening } from './freshening';
 import { NexusClient, type NexusConfig } from './nexus-client';
+import { NexusDuplicateRegistrationError } from './nexus-errors';
 
 // ── The provided handle ───────────────────────────────────────────────────────
 
@@ -96,12 +97,7 @@ function claim(app: App, options: NexusVueOptions | undefined): Registration {
   if (existing !== undefined) {
     if (existing.status === 'unmounted') throw new NexusClosedError();
     if (existing.status !== 'failed') {
-      throw new Error(
-        'nexus: the Nexus SDK is already registered on this application. ' +
-          'Call `provideNexus(app, config)` or `app.use(createNexusPlugin(config))` ' +
-          'once; a second registration replaces the first and leaves its client ' +
-          'running with nothing able to reach it.',
-      );
+      throw new NexusDuplicateRegistrationError();
     }
     existing.status = 'pending';
     existing.isBrowser = isBrowser;
@@ -220,6 +216,7 @@ async function bootstrap(registration: Registration, config: NexusConfig): Promi
  * `NexusClosedError`. A server render never unmounts: close the returned client yourself.
  *
  * @throws {NexusConfigError} On any invalid configuration option.
+ * @throws {NexusDuplicateRegistrationError} When Nexus is already registered on this application.
  * @throws {NexusClosedError} When the application unmounted before the initial sync completed.
  * @throws {NexusInitError} When the initial sync cannot be completed.
  *

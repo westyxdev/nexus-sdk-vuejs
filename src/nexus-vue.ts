@@ -13,6 +13,7 @@ import { NexusClosedError } from './core';
 import type { NexusHaltReason, NexusStreamState, NexusSyncError } from './core';
 import { sameValue } from './equality';
 import type { NexusClient } from './nexus-client';
+import { NexusNotInitializedError } from './nexus-errors';
 import { NEXUS_HANDLE, type NexusHandle, armFreshening, registrationOf } from './registration';
 
 // ── Handle access ─────────────────────────────────────────────────────────────
@@ -21,7 +22,7 @@ function useHandle(): NexusHandle {
   // Two different mistakes report the same symptom - `inject()` returning the
   // default - and they need different corrections, so they are told apart here.
   if (!hasInjectionContext()) {
-    throw new Error(
+    throw new NexusNotInitializedError(
       'nexus: a Nexus composable was called outside an injection context. ' +
         'Vue resolves `inject()` only synchronously inside `setup()` (or in a ' +
         "plugin's `install()`), so module scope and anything after the first " +
@@ -32,7 +33,7 @@ function useHandle(): NexusHandle {
 
   const handle = inject(NEXUS_HANDLE, null);
   if (!handle) {
-    throw new Error(
+    throw new NexusNotInitializedError(
       'nexus: the Nexus SDK is not registered on this application. ' +
         'Call `await provideNexus(app, config)` before `app.mount()`, or ' +
         '`app.use(createNexusPlugin(config))`.',
@@ -44,7 +45,7 @@ function useHandle(): NexusHandle {
 /**
  * The `NexusClient`.
  *
- * @throws {Error} When the SDK is not registered on the application, or when it
+ * @throws {NexusNotInitializedError} When the SDK is not registered on the application, or when it
  * was registered with `createNexusPlugin()` and the initial sync has not
  * finished yet. In the plugin case, gate on `useNexusReady()` first, or use the
  * value composables, which handle the not-ready state themselves.
@@ -53,7 +54,7 @@ export function useNexus(): NexusClient {
   const handle = useHandle();
   const client = handle.client.value;
   if (!client) {
-    throw new Error(
+    throw new NexusNotInitializedError(
       'nexus: the client is still initialising. ' +
         'With createNexusPlugin() the initial sync is asynchronous - gate on ' +
         'useNexusReady(), read values through useConfig()/useFlag(), or switch ' +
@@ -337,7 +338,7 @@ export function useEvaluateAB(): (
     if (disposed) throw new NexusClosedError();
     const client = handle.client.value;
     if (!client) {
-      throw new Error(
+      throw new NexusNotInitializedError(
         'nexus: cannot evaluate AB flags before the client is ready - gate on useNexusReady().',
       );
     }
