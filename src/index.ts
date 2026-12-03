@@ -3,6 +3,7 @@ export { NexusClient } from './nexus-client';
 export type { NexusConfig } from './nexus-client';
 
 // ── Vue integration ───────────────────────────────────────────────────────────
+export { NexusDuplicateRegistrationError, NexusNotInitializedError } from './nexus-errors';
 export { NEXUS_HANDLE, createNexusPlugin, provideNexus } from './registration';
 export type { NexusHandle, NexusVueOptions } from './registration';
 export {

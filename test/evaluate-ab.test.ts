@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type App, createApp, defineComponent, effectScope, h, nextTick, ref } from 'vue';
-import { NexusClosedError, createNexusPlugin, provideNexus, useEvaluateAB } from '../src/index';
+import {
+  NexusClosedError,
+  NexusError,
+  NexusNotInitializedError,
+  createNexusPlugin,
+  provideNexus,
+  useEvaluateAB,
+} from '../src/index';
 import {
   type FetchCall,
   type FetchMock,
@@ -239,5 +246,29 @@ describe('useEvaluateAB', () => {
 
     expect(await a).toMatchObject({ name: 'AbortError' });
     await expect(b).resolves.toEqual({ x: true });
+  });
+
+  it('rejects with NexusNotInitializedError before the plugin client is ready', async () => {
+    mock = respondSyncOnly(async () => {
+      await sleep(200);
+      return jsonResponse(syncBody());
+    });
+
+    let evaluate: ReturnType<typeof useEvaluateAB> | undefined;
+    const { app, host } = mount(() => {
+      evaluate = useEvaluateAB();
+      return () => h('span');
+    });
+
+    app.use(createNexusPlugin(testConfig));
+    app.mount(host);
+
+    const err: unknown = await evaluate?.(['checkout-v2'], 'user-1').then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(NexusError);
+    expect(err).toBeInstanceOf(NexusNotInitializedError);
+    expect((err as Error).message).toMatch(/before the client is ready/);
   });
 });

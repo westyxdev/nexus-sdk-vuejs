@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp, defineComponent, h, nextTick, watch } from 'vue';
 import { NexusConfigError } from '../src/core';
 import {
+  NexusDuplicateRegistrationError,
+  NexusError,
+  NexusNotInitializedError,
   createNexusPlugin,
   provideNexus,
   useConfig,
@@ -404,22 +407,53 @@ describe('registration', () => {
     const { app } = mount(() => () => h('span'));
     await provideNexus(app, testConfig);
 
-    expect(() => app.use(createNexusPlugin(testConfig))).toThrow(/already registered/);
-    await expect(provideNexus(app, testConfig)).rejects.toThrow(/already registered/);
+    let syncErr: unknown;
+    try {
+      app.use(createNexusPlugin(testConfig));
+    } catch (err: unknown) {
+      syncErr = err;
+    }
+    expect(syncErr).toBeInstanceOf(NexusError);
+    expect(syncErr).toBeInstanceOf(NexusDuplicateRegistrationError);
+    expect((syncErr as Error).message).toMatch(/already registered/);
+
+    const asyncErr: unknown = await provideNexus(app, testConfig).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+    expect(asyncErr).toBeInstanceOf(NexusError);
+    expect(asyncErr).toBeInstanceOf(NexusDuplicateRegistrationError);
+    expect((asyncErr as Error).message).toMatch(/already registered/);
     expect(mock.syncCalls).toHaveLength(1);
   });
 
   it('names the cause when a composable runs outside an injection context', () => {
     mock = respondSyncOnly(() => jsonResponse(syncBody()));
 
-    expect(() => useFlag('banner.enabled')).toThrow(/outside an injection context/);
+    let caught: unknown;
+    try {
+      useFlag('banner.enabled');
+    } catch (err: unknown) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(NexusError);
+    expect(caught).toBeInstanceOf(NexusNotInitializedError);
+    expect((caught as Error).message).toMatch(/outside an injection context/);
   });
 
   it('reports an unregistered application separately', () => {
     mock = respondSyncOnly(() => jsonResponse(syncBody()));
 
     const app = createApp(defineComponent({ setup: () => () => h('span') }));
-    expect(() => app.runWithContext(() => useFlag('banner.enabled'))).toThrow(/is not registered/);
+    let caught: unknown;
+    try {
+      app.runWithContext(() => useFlag('banner.enabled'));
+    } catch (err: unknown) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(NexusError);
+    expect(caught).toBeInstanceOf(NexusNotInitializedError);
+    expect((caught as Error).message).toMatch(/is not registered/);
   });
 
   it('resolves through app.runWithContext, which is the documented escape hatch', async () => {
@@ -480,6 +514,8 @@ describe('plugin initialisation failure', () => {
     app.use(createNexusPlugin(testConfig));
     app.mount(host);
 
+    expect(caught).toBeInstanceOf(NexusError);
+    expect(caught).toBeInstanceOf(NexusNotInitializedError);
     expect((caught as Error | undefined)?.message).toMatch(/still initialising/);
   });
 });
