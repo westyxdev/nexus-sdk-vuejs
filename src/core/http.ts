@@ -1,6 +1,6 @@
 // GENERATED FILE - DO NOT EDIT.
 //
-// Copied from the shared sources (@westyx-nexus/sdk-internal v0.22.3), which
+// Copied from the shared sources (@westyx-nexus/sdk-internal v0.23.1), which
 // are where this file is written and tested. Editing it here would create a
 // second version of the client - the exact problem the shared sources
 // exist to prevent - and the integrity job in this repository's pipeline would
@@ -151,6 +151,28 @@ export function tryParseQuarantine(
 }
 
 /**
+ * UTF-8 byte length of a JS string without relying on `TextEncoder` (which Hermes may omit).
+ * Surrogate pairs encode as 4 bytes; lone surrogates encode as U+FFFD (3 bytes).
+ */
+export function utf8ByteLength(text: string): number {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const cp = text.codePointAt(i)!;
+    if (cp <= 0x7f) {
+      bytes += 1;
+    } else if (cp <= 0x7ff) {
+      bytes += 2;
+    } else if (cp <= 0xffff) {
+      bytes += 3;
+    } else {
+      bytes += 4;
+      i += 1;
+    }
+  }
+  return bytes;
+}
+
+/**
  * Reads a response body with a hard size cap.
  *
  * Exceeding the cap raises `NexusResponseTooLargeError` rather than handing a
@@ -173,7 +195,7 @@ export async function readBodyText(
   if (!body) {
     // No stream to meter, so the cap is applied to the result, in UTF-8 bytes as on the wire.
     const text = await response.text();
-    if (new TextEncoder().encode(text).byteLength > limitBytes) {
+    if (utf8ByteLength(text) > limitBytes) {
       throw new NexusResponseTooLargeError(limitBytes, operation);
     }
     return text;
@@ -364,6 +386,7 @@ export async function fetchWithTimeout(
   timeoutMs: number,
   operation: NexusOperation,
   callerSignal?: AbortSignal,
+  fetchFn: typeof fetch = globalThis.fetch,
 ): Promise<Response> {
   const timeoutController = new AbortController();
   let timedOut = false;
@@ -389,7 +412,7 @@ export async function fetchWithTimeout(
       : timeoutController.signal;
 
   try {
-    return await fetch(url, { ...init, ...FETCH_ISOLATION, signal });
+    return await fetchFn(url, { ...init, ...FETCH_ISOLATION, signal });
   } catch (err) {
     if (timedOut && callerSignal?.aborted !== true) {
       throw new NexusTimeoutError(operation, timeoutMs);
@@ -407,9 +430,11 @@ export async function fetchWithTimeout(
  *
  * `fetchWithTimeout` stays for the stream, whose body is meant to stay open.
  */
-/** What `fetch` rejects with for an aborted signal. */
-function abortError(): DOMException {
-  return new DOMException('The operation was aborted.', 'AbortError');
+/** What `fetch` rejects with for an aborted signal (avoids `DOMException` for Hermes compatibility). */
+function abortError(): Error {
+  const err = new Error('The operation was aborted.');
+  err.name = 'AbortError';
+  return err;
 }
 
 /**
@@ -446,6 +471,7 @@ export async function fetchAndRead<T>(
   operation: NexusOperation,
   read: (response: Response, signal: AbortSignal) => Promise<T>,
   callerSignal?: AbortSignal,
+  fetchFn: typeof fetch = globalThis.fetch,
 ): Promise<T> {
   // An aborted caller makes no request at all, as a real fetch would not either.
   const callerAborted = (): boolean => callerSignal?.aborted === true;
@@ -462,7 +488,7 @@ export async function fetchAndRead<T>(
   callerSignal?.addEventListener('abort', relay, { once: true });
 
   try {
-    const response = await fetch(url, { ...init, ...FETCH_ISOLATION, signal: controller.signal });
+    const response = await fetchFn(url, { ...init, ...FETCH_ISOLATION, signal: controller.signal });
     return await read(response, controller.signal);
   } catch (err) {
     if (timedOut && !callerAborted()) throw new NexusTimeoutError(operation, timeoutMs);

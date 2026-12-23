@@ -1,6 +1,6 @@
 // GENERATED FILE - DO NOT EDIT.
 //
-// Copied from the shared sources (@westyx-nexus/sdk-internal v0.22.3), which
+// Copied from the shared sources (@westyx-nexus/sdk-internal v0.23.1), which
 // are where this file is written and tested. Editing it here would create a
 // second version of the client - the exact problem the shared sources
 // exist to prevent - and the integrity job in this repository's pipeline would
@@ -37,7 +37,7 @@ export const MAX_SYNC_ERRORS = 100;
 /** Each omission field is cut to this many characters. */
 export const MAX_SYNC_ERROR_FIELD = 256;
 
-const SERVICE_KINDS: ReadonlySet<string> = new Set(['frontend', 'backend', 'shared']);
+export const SERVICE_KINDS: ReadonlySet<string> = new Set(['frontend', 'backend', 'shared']);
 const KEY_TYPE_PK = 'pk';
 
 /** What one `/v1/sync` payload decodes to, before it becomes a snapshot. */

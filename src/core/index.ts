@@ -1,6 +1,6 @@
 // GENERATED FILE - DO NOT EDIT.
 //
-// Copied from the shared sources (@westyx-nexus/sdk-internal v0.22.3), which
+// Copied from the shared sources (@westyx-nexus/sdk-internal v0.23.1), which
 // are where this file is written and tested. Editing it here would create a
 // second version of the client - the exact problem the shared sources
 // exist to prevent - and the integrity job in this repository's pipeline would
@@ -14,9 +14,11 @@ export {
   HALT_RETRY_INTERVAL_MS,
   NexusCoreClient,
   STREAM_HEALTHY_MS,
+  deserializeSnapshot,
   hasBrowserGlobals,
   hasStreamingPrimitives,
   isWorkerGlobal,
+  serializeSnapshot,
 } from './client';
 export type {
   ConfigEntry,
@@ -25,6 +27,7 @@ export type {
   NexusHaltReason,
   NexusStreamState,
   NexusSyncError,
+  SerializedSnapshot,
   SyncSnapshot,
 } from './client';
 
@@ -88,7 +91,7 @@ export {
 export { exponentialBackoffMs, jitter } from './backoff';
 
 // Lossless JSON
-export { HAS_JSON_SOURCE_ACCESS, parseJsonLossless } from './json';
+export { HAS_JSON_SOURCE_ACCESS, parseJsonLossless, stringifyJsonLossless } from './json';
 
 // HTTP helpers - exported for the SDKs' own tests, not part of their public API
 export {
@@ -98,4 +101,5 @@ export {
   RESPONSE_BODY_LIMIT_BYTES,
   parseRetryAfterMs,
   tryParseQuarantine,
+  utf8ByteLength,
 } from './http';
