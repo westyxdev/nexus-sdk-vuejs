@@ -1,6 +1,6 @@
 // GENERATED FILE - DO NOT EDIT.
 //
-// Copied from the shared sources (@westyx-nexus/sdk-internal v0.22.3), which
+// Copied from the shared sources (@westyx-nexus/sdk-internal v0.23.1), which
 // are where this file is written and tested. Editing it here would create a
 // second version of the client - the exact problem the shared sources
 // exist to prevent - and the integrity job in this repository's pipeline would
@@ -16,6 +16,9 @@ import { ERROR_BODY_SNIPPET_BYTES, fetchAndRead, readBodyText } from './http';
 
 /** The broker path `westyx dev run` serves through the dev server's proxy, on the page's own origin. */
 export const DEV_SESSION_PATH = '/__westyx/session';
+
+/** Same-origin API prefix served by `devbroker` when proxying over a `wxnet` tunnel. */
+export const DEV_API_PATH = '/__westyx/api';
 
 /** Renew this long before expiry, matching the backend SDKs' refresh window. */
 const RENEW_BEFORE_MS = 60_000;
@@ -44,7 +47,11 @@ export interface DevSession {
 }
 
 /** Fetches and validates the broker's answer, under one deadline. Relative URL: the dev server proxies it. */
-export async function fetchDevSession(timeoutMs: number, signal?: AbortSignal): Promise<DevSession> {
+export async function fetchDevSession(
+  timeoutMs: number,
+  signal?: AbortSignal,
+  fetchFn?: typeof fetch,
+): Promise<DevSession> {
   let session: DevSession;
   try {
     session = await fetchAndRead(
@@ -55,6 +62,7 @@ export async function fetchDevSession(timeoutMs: number, signal?: AbortSignal): 
       'dev-session',
       readSession,
       signal,
+      fetchFn,
     );
   } catch (err) {
     // First: a broker error body cut short by the abort reads as a broker failure otherwise.
@@ -117,13 +125,27 @@ function parseSession(text: string): DevSession {
     throw malformed('not JSON');
   }
   if (body === null || typeof body !== 'object' || Array.isArray(body)) throw malformed('not an object');
-  const { endpoint, token, expires_at: expiresAtRaw } = body as Record<string, unknown>;
-
-  if (typeof endpoint !== 'string' || !isServiceEndpoint(endpoint)) throw malformed('endpoint');
+  const { endpoint: rawEndpoint, token, expires_at: expiresAtRaw } = body as Record<string, unknown>;
+  const endpoint = resolveSessionEndpoint(rawEndpoint);
+  if (endpoint === null) throw malformed('endpoint');
   if (typeof token !== 'string' || !TOKEN_SHAPE.test(token)) throw malformed('token');
   const expiresAt = typeof expiresAtRaw === 'string' ? Date.parse(expiresAtRaw) : Number.NaN;
   if (Number.isNaN(expiresAt) || expiresAt <= Date.now()) throw malformed('expires_at');
   return { endpoint, token, expiresAt };
+}
+
+function resolveSessionEndpoint(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  if (value === DEV_API_PATH) return resolveSameOriginApiEndpoint();
+  return isServiceEndpoint(value) ? value : null;
+}
+
+function resolveSameOriginApiEndpoint(): string | null {
+  const origin = (globalThis as { location?: { origin?: unknown } }).location?.origin;
+  if (typeof origin !== 'string' || !isServiceEndpoint(origin)) return null;
+  const url = new URL(origin);
+  if (url.pathname !== '/' || !isLoopbackHost(url.hostname)) return null;
+  return `${url.origin}${DEV_API_PATH}`;
 }
 
 /** An origin plus optional path: https, or http on loopback only; no userinfo, query or fragment. */
@@ -144,13 +166,15 @@ export class DevSessionAuth implements AuthSource {
   readonly description = 'developer session';
   #session: DevSession;
   readonly #timeoutMs: number;
+  readonly #fetchFn: typeof fetch | undefined;
   #refreshing: Promise<void> | null = null;
   /** No broker fetch before this instant, after one failed. */
   #retryAfter = 0;
 
-  constructor(session: DevSession, timeoutMs: number) {
+  constructor(session: DevSession, timeoutMs: number, fetchFn?: typeof fetch) {
     this.#session = session;
     this.#timeoutMs = timeoutMs;
+    this.#fetchFn = fetchFn;
   }
 
   /** The service endpoint the session belongs to. */
@@ -193,10 +217,10 @@ export class DevSessionAuth implements AuthSource {
   }
 
   private async fetchNext(): Promise<void> {
-    const next = await fetchDevSession(this.#timeoutMs);
+    const next = await fetchDevSession(this.#timeoutMs, undefined, this.#fetchFn);
     if (next.endpoint !== this.#session.endpoint) {
       throw new NexusDevSessionError(
-        `the Westyx dev session now names a different service (${next.endpoint}) - restart 'westyx dev run'`,
+        "the Westyx dev session now names a different service - restart 'westyx dev run'",
       );
     }
     this.#session = next;

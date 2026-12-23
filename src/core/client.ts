@@ -1,6 +1,6 @@
 // GENERATED FILE - DO NOT EDIT.
 //
-// Copied from the shared sources (@westyx-nexus/sdk-internal v0.22.3), which
+// Copied from the shared sources (@westyx-nexus/sdk-internal v0.23.1), which
 // are where this file is written and tested. Editing it here would create a
 // second version of the client - the exact problem the shared sources
 // exist to prevent - and the integrity job in this repository's pipeline would
@@ -60,14 +60,16 @@ import {
   tryParseQuarantine,
   untilAborted,
 } from './http';
-import { parseJsonLossless } from './json';
+import { parseJsonLossless, stringifyJsonLossless } from './json';
 import { SseLineParser } from './sse';
 import {
   type ConfigEntry,
   type FlagEntry,
   type NexusSyncError,
+  SERVICE_KINDS,
   decodeEvaluateResults,
   decodeSyncPayload,
+  deepFreeze,
 } from './wire';
 
 export type { ConfigEntry, FlagEntry, NexusSyncError } from './wire';
@@ -126,6 +128,121 @@ export interface SyncSnapshot {
   readonly errors: readonly NexusSyncError[];
   readonly syncedAt: number;
   readonly etag: string;
+}
+
+/** Portable JSON representation of a `SyncSnapshot` (omits `errors` and never carries credentials). */
+export interface SerializedSnapshot {
+  readonly version: 1;
+  readonly configs: Record<string, ConfigEntry>;
+  readonly flags: Record<string, FlagEntry>;
+  readonly etag: string;
+  readonly syncedAt: number;
+  readonly keyType: string;
+  readonly kind: string;
+}
+
+const SNAPSHOT_SCHEMA_VERSION = 1;
+/** Printable ASCII only (no CR/LF/control chars) so a persisted ETag can never break `If-None-Match`. */
+const VALID_ETAG = /^[\x20-\x7e]{0,1024}$/;
+
+/** Serializes a snapshot losslessly (preserving `bigint` values) for offline storage. */
+export function serializeSnapshot(snapshot: SyncSnapshot): string {
+  const configs = Object.create(null) as Record<string, ConfigEntry>;
+  for (const [key, entry] of snapshot.configs) {
+    configs[key] = { value: entry.value, source: entry.source };
+  }
+  const flags = Object.create(null) as Record<string, FlagEntry>;
+  for (const [key, entry] of snapshot.flags) {
+    flags[key] = { is_active: entry.is_active, source: entry.source };
+  }
+  const payload: SerializedSnapshot = {
+    version: SNAPSHOT_SCHEMA_VERSION,
+    configs,
+    flags,
+    etag: snapshot.etag,
+    syncedAt: snapshot.syncedAt,
+    keyType: snapshot.keyType,
+    kind: snapshot.kind,
+  };
+  return stringifyJsonLossless(payload);
+}
+
+/**
+ * Restores a serialized snapshot, validating schema version and every entry.
+ * Returns `null` on any malformed, corrupt, or incompatible input.
+ */
+export function deserializeSnapshot(raw: string): SyncSnapshot | null {
+  if (typeof raw !== 'string' || raw === '') return null;
+  const parsed = parseSnapshotObject(raw);
+  if (!parsed) return null;
+
+  const meta = parseSnapshotMeta(parsed);
+  if (!meta) return null;
+
+  const { configs: rawConfigs, flags: rawFlags } = parsed;
+  const configs = parseSerializedConfigs(rawConfigs);
+  const flags = parseSerializedFlags(rawFlags);
+  if (!configs || !flags) return null;
+
+  return {
+    keyType: meta.keyType,
+    kind: meta.kind,
+    configs,
+    flags,
+    errors: Object.freeze([]),
+    syncedAt: Math.min(meta.syncedAt, Date.now()),
+    etag: meta.etag,
+  };
+}
+
+function parseSnapshotObject(raw: string): Record<string, unknown> | null {
+  let parsed: unknown;
+  try {
+    parsed = parseJsonLossless(raw);
+  } catch {
+    return null;
+  }
+  return isPlainRecord(parsed) ? parsed : null;
+}
+
+function parseSnapshotMeta(
+  parsed: Record<string, unknown>,
+): { etag: string; syncedAt: number; keyType: string; kind: string } | null {
+  const { version, etag, syncedAt, keyType, kind } = parsed;
+  if (version !== SNAPSHOT_SCHEMA_VERSION) return null;
+  if (typeof etag !== 'string' || !VALID_ETAG.test(etag)) return null;
+  if (typeof syncedAt !== 'number' || !Number.isFinite(syncedAt) || syncedAt < 0) return null;
+  if (typeof keyType !== 'string' || keyType === '') return null;
+  if (typeof kind !== 'string' || (kind !== '' && !SERVICE_KINDS.has(kind))) return null;
+  return { etag, syncedAt, keyType, kind };
+}
+
+function parseSerializedConfigs(rawConfigs: unknown): Map<string, ConfigEntry> | null {
+  if (!isPlainRecord(rawConfigs)) return null;
+  const configs = new Map<string, ConfigEntry>();
+  for (const [key, entry] of Object.entries(rawConfigs)) {
+    if (!isPlainRecord(entry) || !('value' in entry)) return null;
+    const { value, source } = entry;
+    if (typeof source !== 'string' || !deepFreeze(value)) return null;
+    configs.set(key, Object.freeze({ value, source }));
+  }
+  return configs;
+}
+
+function parseSerializedFlags(rawFlags: unknown): Map<string, FlagEntry> | null {
+  if (!isPlainRecord(rawFlags)) return null;
+  const flags = new Map<string, FlagEntry>();
+  for (const [key, entry] of Object.entries(rawFlags)) {
+    if (!isPlainRecord(entry)) return null;
+    const { is_active: isActive, source } = entry;
+    if (typeof isActive !== 'boolean' || typeof source !== 'string') return null;
+    flags.set(key, Object.freeze({ is_active: isActive, source }));
+  }
+  return flags;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 /** Called whenever anything a consumer can observe has changed. */
@@ -266,6 +383,20 @@ export class NexusCoreClient {
     return NexusCoreClient.initialSync(resolved, signal);
   }
 
+  /**
+   * Validates the configuration and pairs it with a pre-loaded snapshot without issuing a network
+   * request. Requires explicit `baseUrl` and `apiKey` (or `auth`); keyless developer sessions are
+   * not supported for hydration. Subclasses own storage key scoping per endpoint and credential.
+   */
+  protected static hydrate(
+    config: NexusCoreConfig,
+    snapshot: SyncSnapshot,
+    auth?: AuthSource,
+  ): { resolved: ResolvedConfig; snapshot: SyncSnapshot } {
+    const resolved = resolveConfig(config, auth);
+    return { resolved, snapshot };
+  }
+
   private static async bootstrapDevSession(
     config: NexusCoreConfig,
     signal: AbortSignal | undefined,
@@ -289,7 +420,11 @@ export class NexusCoreClient {
     if (hostAborted(signal)) throw new NexusClosedError();
     let auth: DevSessionAuth;
     try {
-      auth = new DevSessionAuth(await fetchDevSession(timeoutMs, signal), timeoutMs);
+      auth = new DevSessionAuth(
+        await fetchDevSession(timeoutMs, signal, config.fetch),
+        timeoutMs,
+        config.fetch,
+      );
     } catch (err) {
       if (err instanceof NexusClosedError) throw err;
       throw new NexusInitError(err);
@@ -398,6 +533,11 @@ export class NexusCoreClient {
   /** The timestamp of the last successful sync. */
   get syncedAt(): Date {
     return new Date(this.snapshot.syncedAt);
+  }
+
+  /** Serializes the current snapshot losslessly for offline persistence (never contains credentials). */
+  exportSnapshotString(): string {
+    return serializeSnapshot(this.snapshot);
   }
 
   /**
@@ -663,6 +803,24 @@ export class NexusCoreClient {
     }, clampTimerMs(delay));
   }
 
+  private isRefreshHeld(now: number): boolean {
+    if (this.quarantineUntil && now < this.quarantineUntil.getTime()) return true;
+    if (this.billingOverdueFlag && now < this.billingRetryAfter) return true;
+    if (now < this.environmentDisabledUntil) return true;
+    if (now < this.haltRetryAfter) return true;
+    return false;
+  }
+
+  /**
+   * Fires a coalesced, non-throwing background refresh unless the client is closed or held
+   * (quarantine, billing overdue, environment disabled, or halt window).
+   */
+  protected triggerBackgroundRefresh(): void {
+    if (this.closed || this.inFlight !== null) return;
+    if (this.isRefreshHeld(Date.now())) return;
+    void this.refresh(false);
+  }
+
   /**
    * Starts a background refresh when the cache has aged past its TTL.
    *
@@ -671,13 +829,10 @@ export class NexusCoreClient {
    * see the class documentation.
    */
   private ensureFresh(): void {
-    if (this.closed) return;
+    if (this.closed || this.inFlight !== null) return;
 
     const now = Date.now();
-    if (this.quarantineUntil && now < this.quarantineUntil.getTime()) return;
-    if (this.billingOverdueFlag && now < this.billingRetryAfter) return;
-    if (now < this.environmentDisabledUntil) return;
-    if (now < this.haltRetryAfter) return;
+    if (this.isRefreshHeld(now)) return;
 
     const effectiveTtl =
       this.streamStateValue === 'connected'
@@ -808,6 +963,7 @@ export class NexusCoreClient {
         this.resolved.streamConnectTimeoutMs,
         'stream',
         attempt.signal,
+        this.resolved.fetch,
       );
     } catch (err) {
       if (signal.aborted || this.closed) return;
@@ -1238,6 +1394,7 @@ export class NexusCoreClient {
             return readBodyText(answer, 'evaluate-ab', undefined, readSignal);
           },
           combined.signal,
+          this.resolved.fetch,
         ),
       );
     } catch (err) {
@@ -1542,6 +1699,7 @@ async function fetchSnapshotOnce(
       };
     },
     signal,
+    resolved.fetch,
   );
   if (read === null) return null;
 

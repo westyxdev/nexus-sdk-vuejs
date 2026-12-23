@@ -1,6 +1,6 @@
 // GENERATED FILE - DO NOT EDIT.
 //
-// Copied from the shared sources (@westyx-nexus/sdk-internal v0.22.3), which
+// Copied from the shared sources (@westyx-nexus/sdk-internal v0.23.1), which
 // are where this file is written and tested. Editing it here would create a
 // second version of the client - the exact problem the shared sources
 // exist to prevent - and the integrity job in this repository's pipeline would
@@ -95,6 +95,9 @@ export interface NexusCoreConfig {
    */
   sseReconnectCooldown?: number | number[];
 
+  /** Optional `fetch` implementation used for all HTTP requests. Defaults to `globalThis.fetch`. */
+  fetch?: typeof fetch;
+
   /** @internal Package identity (`<client-id>/<semver>`) injected by the framework wrapper. */
   sdkHeader?: string;
 }
@@ -159,6 +162,7 @@ export interface ResolvedConfig {
    */
   readonly loggerConfigured: boolean;
   readonly observer: NexusStreamObserver;
+  readonly fetch?: typeof fetch;
   readonly sdkHeader?: string;
 }
 
@@ -250,14 +254,21 @@ function resolveCooldownMs(raw: number | number[] | undefined): number[] {
   });
 }
 
-/** `logger` and `streamObserver` must be objects when given; plain JavaScript can pass anything. */
+/** `logger`, `streamObserver` and `fetch` must match their types when given; plain JavaScript can pass anything. */
 function validateHooks(config: NexusCoreConfig): void {
-  const { logger, streamObserver } = config as { logger?: unknown; streamObserver?: unknown };
+  const {
+    logger,
+    streamObserver,
+    fetch: fetchFn,
+  } = config as { logger?: unknown; streamObserver?: unknown; fetch?: unknown };
   if (logger !== undefined && (logger === null || typeof logger !== 'object')) {
     throw new NexusConfigError('logger', 'must be an object with debug/info/warn/error methods', logger);
   }
   if (streamObserver !== undefined && (streamObserver === null || typeof streamObserver !== 'object')) {
     throw new NexusConfigError('streamObserver', 'must be an object', streamObserver);
+  }
+  if (fetchFn !== undefined && typeof fetchFn !== 'function') {
+    throw new NexusConfigError('fetch', 'must be a function', fetchFn);
   }
 }
 
@@ -371,6 +382,7 @@ export function resolveConfig(config: NexusCoreConfig, auth?: AuthSource): Resol
     logger,
     loggerConfigured: config.logger !== undefined,
     observer: config.streamObserver ?? NOOP_STREAM_OBSERVER,
+    ...(config.fetch !== undefined ? { fetch: config.fetch } : {}),
     ...(sdkHeader !== undefined ? { sdkHeader } : {}),
   };
 }
