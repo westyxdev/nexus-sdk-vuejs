@@ -1,6 +1,6 @@
 {
   "name": "@westyx-nexus/sdk-vue",
-  "version": "0.20.3",
+  "version": "0.22.0",
   "description": "Official Vue SDK for the Westyx Nexus platform - configs and feature flags.",
   "keywords": [
     "westyx",

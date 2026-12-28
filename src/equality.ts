@@ -3,10 +3,12 @@
  *
  * They come from the sync decoder, so they are acyclic, at most 64 levels deep and made of
  * plain objects, arrays and primitives - `bigint` included, which `JSON.stringify` cannot
- * serialise. A false negative only costs the re-render that would happen without it.
+ * serialise. `Error` values compare by identity (parity across browser SDKs; `name`/`message`
+ * are non-enumerable). A false negative only costs the re-render that would happen without it.
  */
 export function sameValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
+  if (a instanceof Error || b instanceof Error) return false;
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
 
   if (Array.isArray(a) || Array.isArray(b)) {

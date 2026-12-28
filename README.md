@@ -14,7 +14,7 @@ change, and reactive `ComputedRef` composables update templates automatically.
 | `@westyx-nexus/sdk-vue` | `provideNexus`, `createNexusPlugin`, reactive composables, and `NexusClient` |
 | `@westyx-nexus/openfeature-provider-vue` | The OpenFeature provider for `@openfeature/vue-sdk` / `@openfeature/web-sdk` |
 
-Both require **Vue 3.4 or newer** and share one version number. Latest release: **v0.20.3**.
+Both require **Vue 3.4 or newer** and share one version number. Latest release: **v0.22.0**.
 
 ## Install
 
@@ -66,7 +66,8 @@ and OpenFeature integration.
 - **Reactive keys.** `useFlag` and `useConfig` accept a plain string, a `Ref<string>`, or a getter
   function.
 - **Status composables.** `useNexusDegraded()`, `useNexusHaltReason()`, `useNexusSyncErrors()`,
-  `useNexusQuarantinedUntil()` and `useNexusStreamStatus()` expose live health and stream state.
+  `useNexusLastSyncError()`, `useNexusConnectionState()`, `useNexusQuarantinedUntil()` and
+  `useNexusStreamStatus()` expose live health, transport errors and stream state.
 - **Config values are deeply frozen.** Copy an object or array from `useConfig` / `getConfig`
   before mutating it.
 - **SSR-safe.** `createNexusPlugin()` opens no client on the server; `provideNexus()` syncs on the
@@ -74,7 +75,7 @@ and OpenFeature integration.
 - **`http:` only on loopback.** Remote `baseUrl` values must use `https:`; keyless local
   development (`provideNexus(app, {})`) works only on loopback origins in a browser.
 - **OpenFeature.** `@westyx-nexus/openfeature-provider-vue` requires
-  `@westyx-nexus/sdk-vue >=0.20.3` and `@openfeature/web-sdk ^1.10.0` as peer dependencies.
+  `@westyx-nexus/sdk-vue >=0.22.0` and `@openfeature/web-sdk ^1.10.0` as peer dependencies.
 
 ## Version history
 

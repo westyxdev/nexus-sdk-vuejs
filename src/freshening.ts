@@ -6,8 +6,9 @@ import type { NexusClient } from './nexus-client';
  *
  * A `computed` re-evaluates only when a dependency changes, so a value first read while fresh
  * would never ask again. A tick therefore reads through the core, which starts the background
- * refresh and holds it back during a halt, quarantine, billing or environment hold; the version
- * moves only when the answer lands, so a tick alone never re-renders anything.
+ * refresh and holds it back during a halt, quarantine, billing, environment, retry backoff, or
+ * oversized-response hold; the version moves only when the answer lands, so a tick alone never
+ * re-renders anything.
  *
  * @returns A function that stops it.
  */

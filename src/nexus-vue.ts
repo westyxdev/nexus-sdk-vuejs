@@ -9,8 +9,18 @@ import {
   onScopeDispose,
   toValue,
 } from 'vue';
-import { NexusClosedError } from './core';
-import type { NexusHaltReason, NexusStreamState, NexusSyncError } from './core';
+import {
+  NexusApiError,
+  NexusBillingError,
+  NexusClosedError,
+  NexusDevSessionError,
+  NexusInitError,
+  NexusNotFoundError,
+  NexusQuarantinedError,
+  NexusServerError,
+  NexusUnauthorizedError,
+} from './core';
+import type { NexusConnectionState, NexusHaltReason, NexusStreamState, NexusSyncError } from './core';
 import { sameValue } from './equality';
 import type { NexusClient } from './nexus-client';
 import { NexusNotInitializedError } from './nexus-errors';
@@ -240,6 +250,68 @@ export function useNexusSyncErrors(): ComputedRef<readonly NexusSyncError[]> {
     (client) => client.syncErrors,
     () => NO_SYNC_ERRORS,
   );
+}
+
+function isRefusalError(err: unknown): boolean {
+  if (
+    err instanceof NexusBillingError ||
+    err instanceof NexusQuarantinedError ||
+    err instanceof NexusUnauthorizedError ||
+    err instanceof NexusNotFoundError ||
+    err instanceof NexusDevSessionError
+  ) {
+    return true;
+  }
+  return (
+    (err instanceof NexusApiError || err instanceof NexusServerError) &&
+    err.status >= 400 &&
+    err.status < 500
+  );
+}
+
+/**
+ * Most recent transport, timeout, 5xx, oversized, or invalid-JSON sync error, or `null`.
+ * Does not arm the TTL freshening timer; reflects syncs triggered elsewhere.
+ * When initial startup under `createNexusPlugin()` fails with a transport error (`NexusInitError`),
+ * returns its underlying error; config or refusal errors return `null` (use `useNexusError()`).
+ */
+export function useNexusLastSyncError(): ComputedRef<Error | null> {
+  const handle = useHandle();
+  return computed(() => {
+    const client = handle.client.value;
+    if (client) {
+      track(handle.version);
+      return client.lastSyncError;
+    }
+    const initErr = handle.error.value;
+    if (!(initErr instanceof NexusInitError)) return null;
+    const cause = initErr.cause;
+    if (isRefusalError(cause)) return null;
+    return cause instanceof Error ? cause : initErr;
+  });
+}
+
+/**
+ * Overall sync connectivity state:
+ * - `'online'`: last sync succeeded and no server refusal hold is active (also the fallback before startup completes).
+ * - `'offline'`: last sync (or initial `NexusInitError` startup under `createNexusPlugin()`) failed with a transport, timeout, 5xx, oversized, or invalid-JSON error.
+ * - `'degraded'`: server refused the sync, or startup failed with a non-sync error (e.g. `NexusConfigError`).
+ *   Broader than `useNexusDegraded()`, which excludes plain 429 and unmapped 4xx.
+ * Does not arm the TTL freshening timer.
+ */
+export function useNexusConnectionState(): ComputedRef<NexusConnectionState> {
+  const handle = useHandle();
+  return computed<NexusConnectionState>(() => {
+    const client = handle.client.value;
+    if (client) {
+      track(handle.version);
+      return client.connectionState;
+    }
+    const initErr = handle.error.value;
+    if (!initErr) return 'online';
+    if (!(initErr instanceof NexusInitError)) return 'degraded';
+    return isRefusalError(initErr.cause) ? 'degraded' : 'offline';
+  });
 }
 
 const NO_SYNC_ERRORS: readonly NexusSyncError[] = Object.freeze([]);
