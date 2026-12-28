@@ -1,6 +1,6 @@
 {
   "name": "@westyx-nexus/openfeature-provider-vue",
-  "version": "0.20.3",
+  "version": "0.22.0",
   "description": "OpenFeature bridge provider for @westyx-nexus/sdk-vue",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -29,7 +29,7 @@
   },
   "peerDependencies": {
     "@openfeature/web-sdk": "^1.10.0",
-    "@westyx-nexus/sdk-vue": ">=0.20.3"
+    "@westyx-nexus/sdk-vue": ">=0.22.0"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.2",

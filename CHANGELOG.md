@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.22.0] - 2026-12-28
+
+Shared core `@westyx-nexus/sdk-internal` `0.25.0`. Both packages share the version (`@westyx-nexus/openfeature-provider-vue` requires `@westyx-nexus/sdk-vue` `>=0.22.0`).
+
+### Added
+- Transport sync error observability: `useNexusLastSyncError()` (returns transport error on failed `createNexusPlugin()` startup, `null` while initializing), `useNexusConnectionState()` (returns `'offline'`/`'degraded'` on failed startup, `'online'` while initializing), and re-exported `NexusConnectionState` (`'online' | 'offline' | 'degraded'`).
+
+### Changed
+- Transport and oversized-response sync failures now notify `subscribe()` listeners.
+- Read-driven TTL refreshes pause during sync retry backoff and for 5 minutes after an oversized response.
+
+### Fixed
+- `sameValue()` now treats distinct `Error` instances as unequal (parity across browser SDKs).
+
+## [0.21.0] - 2026-12-23
+
+Shared core `@westyx-nexus/sdk-internal` `0.24.0`.
+
+### Added
+- Keyless developer sessions accept the relative `/__westyx/api` endpoint, for `westyx dev run` against a `wxnet`-tunneled Nexus instance.
+
+## [0.20.6] - 2026-12-10
+
+### Changed
+- Publish to npmjs.com through OIDC Trusted Publishing; no runtime changes.
+
+## [0.20.5] - 2026-12-03
+
+### Fixed
+- Throw typed `NexusError` subclasses on Vue integration errors.
+
+## [0.20.4] - 2026-12-02
+
+### Changed
+- Updated `cross-spawn` to `7.1.2` (CVE-2026-137199).
+
 ## [0.20.3] - 2026-11-30
 
 ### Changed
